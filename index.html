@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Побажання на канікули ❄️</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font-family:"Trebuchet MS",Arial,sans-serif;color:#fff;
+background:linear-gradient(160deg,#4fc3f7,#1976d2 60%,#0d47a1);overflow-x:hidden}
+.snow{position:fixed;top:-20px;color:#fff;opacity:.8;pointer-events:none;animation:fall linear infinite}
+@keyframes fall{to{transform:translateY(110vh) rotate(360deg)}}
+main{max-width:560px;margin:0 auto;padding:24px 16px 60px;position:relative}
+h1{text-align:center;font-size:2rem;margin:10px 0 4px;animation:bob 3s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-6px)}}
+.sub{text-align:center;opacity:.9;margin-bottom:20px}
+.card{background:rgba(255,255,255,.18);backdrop-filter:blur(6px);border-radius:20px;padding:20px;
+box-shadow:0 8px 24px rgba(0,0,0,.2);animation:pop .5s ease;text-align:center}
+.card.left{text-align:left}
+@keyframes pop{from{opacity:0;transform:scale(.9) translateY(10px)}}
+.hidden{display:none}
+.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:12px 0 16px}
+.num{padding:10px 0;border:none;border-radius:12px;background:#fff;color:#1976d2;font-weight:bold;
+font-size:1rem;cursor:pointer;transition:transform .15s}
+.num:hover:not(:disabled){transform:scale(1.15)}
+.num.sel{background:#ffeb3b;color:#333;transform:scale(1.15)}
+.num:disabled{background:rgba(255,255,255,.3);color:rgba(255,255,255,.6);cursor:not-allowed}
+textarea{width:100%;border:none;border-radius:14px;padding:12px;font:inherit;color:#0d47a1;resize:vertical;min-height:90px}
+.btn{display:block;width:100%;margin-top:14px;padding:14px;border:none;border-radius:30px;
+background:#ffeb3b;color:#333;font-weight:bold;font-size:1.1rem;cursor:pointer;transition:transform .15s,box-shadow .15s}
+.btn:hover{transform:translateY(-2px);box-shadow:0 6px 14px rgba(0,0,0,.25)}
+.btn:active{transform:scale(.97)}
+.btn.pulse{animation:pulse 1.6s infinite}
+@keyframes pulse{50%{transform:scale(1.04)}}
+.btn:disabled{opacity:.6;cursor:wait}
+.msg{text-align:center;margin:8px 0;min-height:1.2em}
+.gift{font-size:4rem;animation:bob 2s ease-in-out infinite}
+.wish{background:#fff;color:#0d47a1;border-radius:18px;padding:20px;margin-top:14px;font-size:1.25rem;animation:flip .8s ease}
+@keyframes flip{from{transform:rotateY(90deg) scale(.6);opacity:0}}
+.from{font-size:.9rem;opacity:.85;margin-top:10px}
+#qr{display:inline-block;background:#fff;padding:12px;border-radius:16px;margin:12px 0}
+.link{word-break:break-all;font-size:.85rem;opacity:.85}
+.small{background:none;border:none;color:#fff;opacity:.75;text-decoration:underline;cursor:pointer;margin:16px auto 0;display:block;font:inherit}
+.confetti{position:fixed;top:-10px;width:10px;height:14px;animation:cf 2.2s ease-in forwards;pointer-events:none}
+@keyframes cf{to{transform:translateY(105vh) rotate(720deg);opacity:.8}}
+</style>
+</head>
+<body>
+<main>
+  <h1>🎁 Побажання на канікули ❄️</h1>
+  <div class="sub">Обери номер, напиши побажання (можна з гумором) — і отримай побажання від когось іншого!</div>
+
+  <!-- Повідомлення про помилки налаштування -->
+  <section id="notice" class="card hidden"></section>
+
+  <!-- ВЕДУЧИЙ: QR-код -->
+  <section id="host" class="card hidden">
+    <b>Скануйте код, щоб долучитися 📱</b>
+    <div><div id="qr"></div></div>
+    <div class="link" id="link"></div>
+    <div class="msg" id="count"></div>
+    <button class="btn" id="newgame">Нова гра (новий QR-код) 🔄</button>
+  </section>
+
+  <!-- ГРАВЕЦЬ: написати -->
+  <section id="write" class="card left hidden">
+    <b>1. Обери свій номер</b>
+    <div class="grid" id="grid"></div>
+    <b>2. Напиши побажання</b>
+    <textarea id="text" maxlength="200" placeholder="Напр.: Бажаю спати до обіду і щоб будильник забув дорогу до тебе 😴"></textarea>
+    <div class="msg" id="err"></div>
+    <button class="btn" id="send">Надіслати побажання ✉️</button>
+  </section>
+
+  <!-- ГРАВЕЦЬ: отримати -->
+  <section id="get" class="card hidden">
+    <div class="gift">🎁</div>
+    <div class="msg" id="mine"></div>
+    <button class="btn pulse" id="take">Отримати побажання ✨</button>
+    <div id="result"></div>
+    <div class="msg" id="err2"></div>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+/* ====== НАЛАШТУВАННЯ ======
+   Встав сюди адресу своєї бази Firebase Realtime Database (без / в кінці) */
+const DB_URL = "ВСТАВ_СЮДИ_АДРЕСУ_БАЗИ";
+const MAX = 30;
+
+const $ = id => document.getElementById(id);
+const show = id => $(id).classList.remove("hidden");
+const hide = id => $(id).classList.add("hidden");
+const rand = () => Math.random().toString(36).slice(2, 8);
+const params = new URLSearchParams(location.search);
+const isHost = params.has("host");
+let room = params.get("room");
+let chosen = null;
+
+const store = {
+  get(k, d){ try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch(e){ return d; } },
+  set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
+};
+const wishesUrl = () => `${DB_URL}/rooms/${room}/wishes`;
+async function fetchWishes(){
+  const r = await fetch(wishesUrl() + ".json");
+  if(!r.ok) throw new Error("db");
+  return (await r.json()) || {};
+}
+
+function notice(html){ $("notice").innerHTML = html; show("notice"); }
+
+/* ---------- Ведучий ---------- */
+function playerLink(){ return location.origin + location.pathname + "?room=" + room; }
+function drawQR(){
+  $("qr").innerHTML = "";
+  new QRCode($("qr"), {text: playerLink(), width: 220, height: 220});
+  $("link").textContent = playerLink();
+}
+async function updateCount(){
+  try { const w = await fetchWishes(); $("count").textContent = "Побажань уже: " + Object.keys(w).length + " 🎉"; } catch(e){}
+}
+function startHost(){
+  if(!room){ room = rand(); history.replaceState(null, "", "?host=1&room=" + room); }
+  show("host"); drawQR(); updateCount(); setInterval(updateCount, 5000);
+  $("newgame").onclick = () => {
+    if(!confirm("Почати нову гру? Старі побажання більше не будуть видні (вони не видаляються).")) return;
+    room = rand(); history.replaceState(null, "", "?host=1&room=" + room); drawQR(); updateCount();
+  };
+}
+
+/* ---------- Гравець ---------- */
+async function drawGrid(){
+  let taken = {};
+  try { taken = await fetchWishes(); } catch(e){}
+  $("grid").innerHTML = "";
+  for(let i = 1; i <= MAX; i++){
+    const b = document.createElement("button");
+    b.className = "num" + (i === chosen ? " sel" : "");
+    b.textContent = i; b.disabled = !!taken[i];
+    b.onclick = () => { chosen = i; drawGrid(); };
+    $("grid").appendChild(b);
+  }
+}
+
+$("send").onclick = async () => {
+  const t = $("text").value.trim();
+  if(!chosen) return $("err").textContent = "Спочатку обери номер 🔢";
+  if(t.length < 3) return $("err").textContent = "Напиши хоча б кілька слів ✍️";
+  $("send").disabled = true; $("err").textContent = "";
+  try {
+    const r = await fetch(`${wishesUrl()}/${chosen}.json`, {method: "PUT", body: JSON.stringify({text: t})});
+    if(r.status === 401 || r.status === 403){
+      $("err").textContent = "Цей номер уже зайнятий, обери інший 🙈"; chosen = null; drawGrid();
+    } else if(!r.ok){
+      $("err").textContent = "Не вдалося надіслати, спробуй ще раз";
+    } else {
+      store.set("me_" + room, chosen); showGet(chosen); confetti(25);
+    }
+  } catch(e){ $("err").textContent = "Немає зв'язку з інтернетом"; }
+  $("send").disabled = false;
+};
+
+function showGet(me){
+  hide("write"); show("get");
+  $("mine").textContent = "Твоє побажання збережене під номером " + me + " ✅";
+}
+
+$("take").onclick = async () => {
+  const me = store.get("me_" + room), got = store.get("got_" + room, []);
+  $("take").disabled = true; $("err2").textContent = "";
+  try {
+    const w = await fetchWishes();
+    const pool = Object.keys(w).filter(n => +n !== me && !got.includes(n));
+    if(!pool.length){
+      $("err2").textContent = "Поки немає нових чужих побажань. Зачекай інших гравців і натисни ще раз 🙂";
+    } else {
+      const n = pool[Math.floor(Math.random() * pool.length)];
+      store.set("got_" + room, [...got, n]);
+      $("result").innerHTML = '<div class="wish"></div><div class="from"></div>';
+      $("result").querySelector(".wish").textContent = w[n].text;
+      $("result").querySelector(".from").textContent = "Це побажання від гравця №" + n + " 💙";
+      $("take").textContent = "Ще одне побажання ✨";
+      confetti(60);
+    }
+  } catch(e){ $("err2").textContent = "Немає зв'язку з інтернетом"; }
+  $("take").disabled = false;
+};
+
+/* ---------- Ефекти ---------- */
+function confetti(n){
+  const colors = ["#ffeb3b","#ff80ab","#fff","#69f0ae","#ffab40"];
+  for(let i = 0; i < n; i++){
+    const c = document.createElement("div"); c.className = "confetti";
+    c.style.left = Math.random() * 100 + "vw"; c.style.background = colors[i % colors.length];
+    c.style.animationDelay = Math.random() * .6 + "s"; document.body.appendChild(c);
+    setTimeout(() => c.remove(), 3200);
+  }
+}
+for(let i = 0; i < 22; i++){
+  const s = document.createElement("div"); s.className = "snow"; s.textContent = "❄";
+  s.style.left = Math.random() * 100 + "vw"; s.style.fontSize = (10 + Math.random() * 18) + "px";
+  s.style.animationDuration = (6 + Math.random() * 8) + "s"; s.style.animationDelay = (-Math.random() * 10) + "s";
+  document.body.appendChild(s);
+}
+
+/* ---------- Старт ---------- */
+if(DB_URL.indexOf("ВСТАВ") === 0){
+  notice("⚙️ Потрібно вставити адресу бази Firebase у файлі index.html (рядок <b>DB_URL</b>).");
+} else if(isHost){
+  startHost();
+} else if(!room){
+  notice("📱 Відскануй QR-код від ведучого, щоб долучитися до гри!");
+} else {
+  const me = store.get("me_" + room);
+  if(me) showGet(me); else { show("write"); drawGrid(); setInterval(() => { if(!$("write").classList.contains("hidden")) drawGrid(); }, 6000); }
+}
+</script>
+</body>
+</html>
